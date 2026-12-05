@@ -36,10 +36,21 @@
     <h1 id="authTitle">Welcome back</h1>
     <p class="sub" id="authSub">Sign in to pick up where you left off.</p>
     <form id="authForm">
-      <label for="email">Email</label>
-      <input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
-      <label for="password">Password</label>
-      <input id="password" type="password" autocomplete="current-password" required minlength="8" placeholder="At least 8 characters">
+      <div id="emailWrap">
+        <label for="email">Email</label>
+        <input id="email" type="email" autocomplete="email" required placeholder="you@example.com">
+      </div>
+      <div id="passwordWrap">
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required minlength="8" placeholder="At least 8 characters">
+      </div>
+      <div id="confirmWrap" class="hide">
+        <label for="confirmPassword">Confirm password</label>
+        <input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Re-enter your password">
+      </div>
+      <div id="forgotRow" class="forgot-row">
+        <button type="button" id="forgotBtn">Forgot password?</button>
+      </div>
       <div id="inviteWrap" class="hide">
         <label for="invite">Invite code</label>
         <input id="invite" type="text" placeholder="Required to create an account">
@@ -246,6 +257,16 @@
             <button class="btn primary" id="addLimBtn">Set</button>
           </div>
           <div id="limManager" style="margin-top:16px"></div>
+        </div>
+        <div class="card"><h3>Account password</h3>
+          <p class="page-sub">Update the password for your signed-in account.</p>
+          <form id="passForm">
+            <label for="newPass">New password</label>
+            <input id="newPass" type="password" autocomplete="new-password" required minlength="8" placeholder="At least 8 characters">
+            <label for="confirmPass">Confirm password</label>
+            <input id="confirmPass" type="password" autocomplete="new-password" required minlength="8" placeholder="Re-enter your password">
+            <button class="btn primary" style="margin-top:14px" id="changePassBtn" type="submit">Update password</button>
+          </form>
         </div>
       </div>
     </section>

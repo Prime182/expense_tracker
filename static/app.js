@@ -852,7 +852,51 @@ function resetFilters(){
 }
 
 /* ---------------------------------------------------------------- auth ui */
-let signupMode = false;
+let authMode = 'signin';
+let recoveryToken = null;
+
+const AUTH_MODES = {
+  signin: {
+    title: 'Welcome back',
+    sub: 'Sign in to pick up where you left off.',
+    btn: 'Sign in',
+    switchText: 'New here?',
+    switchBtn: 'Create an account',
+    next: 'signup',
+    showEmail: true, showPass: true, showConfirm: false, showInvite: false, showForgot: true,
+    auto: 'current-password',
+  },
+  signup: {
+    title: 'Create your account',
+    sub: 'Start tracking in under a minute.',
+    btn: 'Create account',
+    switchText: 'Already have an account?',
+    switchBtn: 'Sign in',
+    next: 'signin',
+    showEmail: true, showPass: true, showConfirm: false, showInvite: true, showForgot: false,
+    auto: 'new-password',
+  },
+  forgot: {
+    title: 'Reset your password',
+    sub: 'Enter your email and we will send you a reset link.',
+    btn: 'Send reset link',
+    switchText: 'Remembered it?',
+    switchBtn: 'Back to sign in',
+    next: 'signin',
+    showEmail: true, showPass: false, showConfirm: false, showInvite: false, showForgot: false,
+    auto: 'current-password',
+  },
+  reset: {
+    title: 'Choose a new password',
+    sub: 'Pick a strong password of at least 8 characters.',
+    btn: 'Update password',
+    switchText: 'Changed your mind?',
+    switchBtn: 'Back to sign in',
+    next: 'signin',
+    showEmail: false, showPass: true, showConfirm: true, showInvite: false, showForgot: false,
+    auto: 'new-password',
+  },
+};
 
 function showMsg(text, kind){
   const m = $('#authMsg');
@@ -861,15 +905,24 @@ function showMsg(text, kind){
   m.classList.remove('hide');
 }
 
-function setAuthMode(signup){
-  signupMode = signup;
-  $('#authTitle').textContent = signup ? 'Create your account' : 'Welcome back';
-  $('#authSub').textContent = signup ? 'Start tracking in under a minute.' : 'Sign in to pick up where you left off.';
-  $('#authBtn').textContent = signup ? 'Create account' : 'Sign in';
-  $('#switchText').textContent = signup ? 'Already have an account?' : 'New here?';
-  $('#switchBtn').textContent = signup ? 'Sign in' : 'Create an account';
-  $('#inviteWrap').classList.toggle('hide', !(signup && S.inviteRequired));
-  $('#password').autocomplete = signup ? 'new-password' : 'current-password';
+function setAuthMode(mode){
+  authMode = AUTH_MODES[mode] ? mode : 'signin';
+  const m = AUTH_MODES[authMode];
+  $('#authTitle').textContent = m.title;
+  $('#authSub').textContent = m.sub;
+  $('#authBtn').textContent = m.btn;
+  $('#switchText').textContent = m.switchText;
+  $('#switchBtn').textContent = m.switchBtn;
+  $('#emailWrap').classList.toggle('hide', !m.showEmail);
+  $('#passwordWrap').classList.toggle('hide', !m.showPass);
+  $('#confirmWrap').classList.toggle('hide', !m.showConfirm);
+  $('#forgotRow').classList.toggle('hide', !m.showForgot);
+  $('#inviteWrap').classList.toggle('hide', !(m.showInvite && S.inviteRequired));
+  $('#email').required = m.showEmail;
+  $('#password').required = m.showPass;
+  $('#confirmPassword').required = m.showConfirm;
+  $('#password').autocomplete = m.auto;
+  if (authMode !== 'reset') $('#confirmPassword').value = '';
   $('#authMsg').classList.add('hide');
 }
 
@@ -933,16 +986,50 @@ async function startApp(email, prefs){
     if (ev.key === 't' || ev.key === 'T') $('#themeBtn').click();
   });
 
-  $('#switchBtn').onclick = () => setAuthMode(!signupMode);
+  $('#switchBtn').onclick = () => {
+    if (authMode === 'reset') recoveryToken = null;
+    setAuthMode(AUTH_MODES[authMode].next);
+  };
+  $('#forgotBtn').onclick = () => setAuthMode('forgot');
+  $('#passForm').onsubmit = async ev => {
+    ev.preventDefault();
+    const pw = $('#newPass').value, confirm = $('#confirmPass').value;
+    if (pw !== confirm) return toast('Passwords do not match');
+    const btn = $('#changePassBtn');
+    btn.disabled = true; btn.textContent = 'Updating…';
+    try {
+      await api('/api/reset-password', 'POST', {password: pw});
+      $('#newPass').value = ''; $('#confirmPass').value = '';
+      toast('Password updated');
+    } catch(err){ toast(err.message); }
+    finally { btn.disabled = false; btn.textContent = 'Update password'; }
+  };
   $('#authForm').onsubmit = async ev => {
     ev.preventDefault();
     const btn = $('#authBtn'), msg = $('#authMsg');
     btn.disabled = true; btn.textContent = 'Please wait…'; msg.classList.add('hide');
     try {
+      if (authMode === 'forgot'){
+        const r = await api('/api/forgot-password', 'POST', {email: $('#email').value});
+        showMsg(r.message, 'ok');
+        return;
+      }
+      if (authMode === 'reset'){
+        const pw = $('#password').value;
+        if (pw !== $('#confirmPassword').value) throw new Error('Passwords do not match');
+        const res = await request('/api/reset-password', 'POST', {password: pw}, recoveryToken);
+        if (!res.ok) throw apiError(res.data);
+        recoveryToken = null;
+        TOKENS.clear();
+        $('#password').value = ''; $('#confirmPassword').value = '';
+        setAuthMode('signin');
+        showMsg('Password updated. Sign in with your new password.', 'ok');
+        return;
+      }
       const body = {email:$('#email').value, password:$('#password').value, invite_code:$('#invite').value};
-      const r = await api(signupMode ? '/api/signup' : '/api/login', 'POST', body);
+      const r = await api(authMode === 'signup' ? '/api/signup' : '/api/login', 'POST', body);
       if (r.pending){                       // account made, awaiting email confirmation
-        setAuthMode(false);
+        setAuthMode('signin');
         showMsg(r.message, 'ok');
         return;
       }
@@ -954,12 +1041,34 @@ async function startApp(email, prefs){
       // Do NOT call setAuthMode here: it clears #authMsg and would erase the
       // message we just displayed. Only restore the button.
       btn.disabled = false;
-      btn.textContent = signupMode ? 'Create account' : 'Sign in';
+      btn.textContent = AUTH_MODES[authMode].btn;
     }
   };
 
+  const hashParams = new URLSearchParams(location.hash.slice(1));
+  const hashType = hashParams.get('type');
+  const hashToken = hashParams.get('access_token');
+  const hashErr = hashParams.get('error_description') || hashParams.get('error');
+  if (hashType === 'recovery' || hashErr) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+
   const cfg = await api('/api/config');
   S.inviteRequired = cfg.invite_required;
+  if (hashType === 'recovery' && hashToken) {
+    recoveryToken = hashToken;
+    $('#authView').classList.remove('hide');
+    $('#appView').classList.add('hide');
+    setAuthMode('reset');
+    return;
+  }
+  if (hashErr) {
+    $('#authView').classList.remove('hide');
+    $('#appView').classList.add('hide');
+    setAuthMode('forgot');
+    showMsg(hashErr.replace(/\+/g, ' '), 'error');
+    return;
+  }
   const stored = TOKENS.get();
   if (stored?.access_token){
     try { await startApp(stored.email || '', stored.prefs); return; }
@@ -967,5 +1076,5 @@ async function startApp(email, prefs){
   }
   $('#authView').classList.remove('hide');
   $('#appView').classList.add('hide');
-  setAuthMode(false);
+  setAuthMode('signin');
 })();

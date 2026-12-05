@@ -107,17 +107,36 @@ def refresh(refresh_token: str) -> dict:
     return r.json()
 
 
+def _put_user(token: str, payload: dict, fallback: str) -> dict:
+    r = http.put(f"{AUTH}/user", json=payload,
+                 headers={"Authorization": f"Bearer {token}", "apikey": PUBLISHABLE_KEY})
+    if r.status_code >= 400:
+        _raise(r, fallback)
+    return r.json() or {}
+
+
 def update_user(token: str, metadata: dict) -> dict:
     """Store per-user preferences in Supabase Auth's user_metadata bag.
 
     Keeps appearance settings out of the schema entirely: the values ride back
     in the access token's claims, so reading them costs no extra request.
     """
-    r = http.put(f"{AUTH}/user", json={"data": metadata},
-                 headers={"Authorization": f"Bearer {token}", "apikey": PUBLISHABLE_KEY})
+    return _put_user(token, {"data": metadata}, "Could not save your preferences").get("user_metadata", {})
+
+
+def recover(email: str, redirect_to: str = ""):
+    """Trigger Supabase Auth's password-recovery email for the given address."""
+    params = {"redirect_to": redirect_to} if redirect_to else None
+    r = http.post(f"{AUTH}/recover", params=params, json={"email": email})
+    if r.status_code == 429:
+        raise HTTPException(429, "Too many reset requests. Please try again shortly.")
     if r.status_code >= 400:
-        _raise(r, "Could not save your preferences")
-    return (r.json() or {}).get("user_metadata", {})
+        _raise(r, "Could not send password reset email")
+
+
+def update_password(token: str, password: str) -> dict:
+    """Update the authenticated user's password (works for recovery or active sessions)."""
+    return _put_user(token, {"password": password}, "Could not update your password")
 
 
 def sign_out(token: str):

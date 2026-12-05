@@ -9,7 +9,7 @@ import os
 from datetime import date
 from typing import Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -18,6 +18,7 @@ import analytics
 import supa
 
 INVITE_CODE = os.environ.get("INVITE_CODE", "")
+APP_URL = os.environ.get("APP_URL", "").rstrip("/")
 
 app = FastAPI(title="Expense Tracker", docs_url=None, redoc_url=None)
 
@@ -100,6 +101,36 @@ def refresh(body: RefreshIn):
 @app.post("/api/logout")
 def logout(me: Session = ME):
     supa.sign_out(me.token)
+    return {"ok": True}
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class PasswordIn(BaseModel):
+    password: str = Field(min_length=8, max_length=200)
+
+
+def _app_url(request: Request) -> str:
+    if APP_URL:
+        return APP_URL
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+    host = request.headers.get("x-forwarded-host", request.headers.get("host", "")).split(",")[0].strip()
+    return f"{proto}://{host}" if host else str(request.base_url).rstrip("/")
+
+
+@app.post("/api/forgot-password")
+def forgot_password(body: ForgotIn, request: Request):
+    """Request a Supabase password-recovery email without leaking whether the email exists."""
+    supa.recover(body.email.lower().strip(), f"{_app_url(request)}/")
+    return {"message": "If an account exists for that email, a password reset link has been sent."}
+
+
+@app.post("/api/reset-password")
+def reset_password(body: PasswordIn, me: Session = ME):
+    """Set a new password using a valid Supabase recovery or active session token."""
+    supa.update_password(me.token, body.password)
     return {"ok": True}
 
 
