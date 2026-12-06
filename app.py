@@ -23,6 +23,15 @@ APP_URL = os.environ.get("APP_URL", "").rstrip("/")
 app = FastAPI(title="Expense Tracker", docs_url=None, redoc_url=None)
 
 
+@app.middleware("http")
+async def _no_stale_assets(request: Request, call_next):
+    """Force browsers to revalidate HTML/CSS/JS via ETag instead of using stale heuristic cache."""
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers.setdefault("Cache-Control", "no-cache")
+    return resp
+
+
 # ---------------------------------------------------------------- auth
 
 class Session:
