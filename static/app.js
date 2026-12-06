@@ -21,7 +21,15 @@ const THEMES = [
   {id:'amber',   name:'Amber',      light:['#b45309','#f59e0b','#fff7e6'], dark:['#fbbf24','#fcd34d','#2f2003'], mark:'#fbbf24'},
   {id:'rose',    name:'Rose',       light:['#be123c','#f43f5e','#fff1f3'], dark:['#fb7185','#fda4af','#3b0a1a'], mark:'#fb7185'},
 ];
+const UI_STYLES = [
+  {id:'liquid-glass', name:'Liquid Glass',    desc:'Frosted translucent glass, specular rims & ambient depth'},
+  {id:'mica',         name:'Fluent Mica',     desc:'Layered desktop acrylic, precision borders & accent rail'},
+  {id:'bento',        name:'Modern Bento',    desc:'High-contrast SaaS grid with crisp hairline geometry'},
+  {id:'editorial',    name:'Swiss Editorial', desc:'Warm gallery paper, serif display & architectural rules'},
+  {id:'obsidian',     name:'Cyber Glass',     desc:'Smoked glass, luminous accent edges & mono numerals'},
+];
 const themeById = id => THEMES.find(t => t.id === id) || THEMES[0];
+const styleById = id => UI_STYLES.find(s => s.id === id) || UI_STYLES[0];
 
 function hueOf(hex){
   const [r,g,b] = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255);
@@ -51,7 +59,7 @@ const today = () => new Date().toISOString().slice(0,10);
 const S = {
   user:null, boot:null, data:null, page:'overview',
   filters:{preset:'all', from:'', to:'', years:[], months:[], categories:[], subcategories:[], payments:[], weekdays:[], daytype:''},
-  prefs:{mode:'light', preset:'oxy'},
+  prefs:{mode:'light', preset:'oxy', style:'liquid-glass'},
   drill:{category:null, subcategory:null},
 };
 
@@ -115,14 +123,16 @@ function markSvg(fg){
     ` font-family='Georgia,serif'>\u20B9</text></svg>`);
 }
 
-/** Applies mode (light/dark) and colour preset together, then persists both. */
-function setTheme(mode, presetId, save = true){
+/** Applies mode (light/dark), colour preset and UI style together, then persists all three. */
+function setTheme(mode, presetId, styleId, save = true){
   const t = themeById(presetId ?? S.prefs.preset);
+  const st = styleById(styleId ?? S.prefs.style);
   mode = mode ?? S.prefs.mode;
-  S.prefs = {mode, preset: t.id};
+  S.prefs = {mode, preset: t.id, style: st.id};
 
   const root = document.documentElement;
   root.dataset.theme = mode;
+  root.dataset.style = st.id;
   const [accent, accent2, soft] = mode === 'dark' ? t.dark : t.light;
   root.style.setProperty('--accent', accent);
   root.style.setProperty('--accent2', accent2);
@@ -133,6 +143,8 @@ function setTheme(mode, presetId, save = true){
 
   buildPalette(accent2, mode === 'dark' ? BASE_DARK : BASE_LIGHT);
   document.querySelector('link[rel=icon]').href = markSvg(t.mark);
+  const lbl = $('#styleLabel');
+  if (lbl) lbl.textContent = st.name;
 
   try { localStorage.setItem('prefs', JSON.stringify(S.prefs)); } catch {}
   if (save && S.user) api('/api/preferences', 'PUT', S.prefs).catch(() => {});
@@ -148,7 +160,7 @@ function chart(id, cfg){
   if (!el) return;
   charts[id]?.destroy();
   const muted = cssVar('--muted'), grid = cssVar('--grid');
-  Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+  Chart.defaults.font.family = cssVar('--font-sans') || 'Plus Jakarta Sans, system-ui, sans-serif';
   Chart.defaults.color = muted;
   cfg.options = Object.assign({
     responsive:true, maintainAspectRatio:false,
@@ -156,7 +168,7 @@ function chart(id, cfg){
     plugins:{
       legend:{display:false, labels:{usePointStyle:true, boxWidth:8, padding:14}},
       tooltip:{
-        backgroundColor:cssVar('--surface'), titleColor:cssVar('--text'), bodyColor:cssVar('--text'),
+        backgroundColor:cssVar('--surface-solid') || cssVar('--surface'), titleColor:cssVar('--text'), bodyColor:cssVar('--text'),
         borderColor:cssVar('--border'), borderWidth:1, padding:12, cornerRadius:10,
         displayColors:true, usePointStyle:true, boxPadding:5,
       },
@@ -742,20 +754,47 @@ function renderSettings(){
 }
 
 function renderAppearance(){
+  const styleBox = $('#stylePick');
+  if (styleBox) {
+    styleBox.innerHTML = UI_STYLES.map(s => `
+      <button class="style-card ${s.id === S.prefs.style ? 'on' : ''}" data-style-id="${s.id}" type="button">
+        <div class="style-preview sp-${s.id}" aria-hidden="true">
+          <div class="sp-rail"></div>
+          <div class="sp-body"><div class="sp-bar"></div><div class="sp-row"></div></div>
+        </div>
+        <strong>${esc(s.name)}</strong>
+        <span>${esc(s.desc)}</span>
+      </button>`).join('');
+    styleBox.querySelectorAll('[data-style-id]').forEach(b =>
+      b.onclick = () => { setTheme(null, null, b.dataset.styleId); toast(`${styleById(b.dataset.styleId).name} theme applied`); });
+  }
+  const menu = $('#styleMenu');
+  if (menu) {
+    menu.innerHTML = UI_STYLES.map(s => `
+      <button class="pop-item ${s.id === S.prefs.style ? 'on' : ''}" data-pop-style="${s.id}" type="button">
+        <div><strong>${esc(s.name)}</strong><span>${esc(s.desc)}</span></div>
+      </button>`).join('');
+    menu.querySelectorAll('[data-pop-style]').forEach(b =>
+      b.onclick = () => {
+        menu.classList.add('hide');
+        setTheme(null, null, b.dataset.popStyle);
+        toast(`${styleById(b.dataset.popStyle).name} theme applied`);
+      });
+  }
   const box = $('#appearance');
   if (!box) return;
   box.innerHTML = THEMES.map(t => {
     const [ , bright ] = S.prefs.mode === 'dark' ? t.dark : t.light;
-    return `<button class="swatch ${t.id === S.prefs.preset ? 'on' : ''}" data-preset="${t.id}"
+    return `<button class="swatch ${t.id === S.prefs.preset ? 'on' : ''}" data-preset="${t.id}" type="button"
       title="${esc(t.name)}"><span class="chip-dot" style="background:${bright}"></span>
       <span>${esc(t.name)}</span></button>`;
   }).join('');
   box.querySelectorAll('[data-preset]').forEach(b =>
-    b.onclick = () => { setTheme(null, b.dataset.preset); toast(`${themeById(b.dataset.preset).name} applied`); });
+    b.onclick = () => { setTheme(null, b.dataset.preset, null); toast(`${themeById(b.dataset.preset).name} applied`); });
   const modeBox = $('#modePick');
   if (modeBox) modeBox.querySelectorAll('[data-mode]').forEach(b => {
     b.classList.toggle('on', b.dataset.mode === S.prefs.mode);
-    b.onclick = () => setTheme(b.dataset.mode, null);
+    b.onclick = () => setTheme(b.dataset.mode, null, null);
   });
 }
 
@@ -832,13 +871,20 @@ const PAGE_META = {
   help:['Guide','How to use this tracker'],
 };
 
+let filtersOpen = window.innerWidth > 860;
+
+function syncFilterVisibility(){
+  const onAnalytics = S.page !== 'settings' && S.page !== 'help';
+  $('#filters').classList.toggle('hide', !(onAnalytics && filtersOpen));
+}
+
 function goto(page){
   S.page = page;
   $$('.nav').forEach(b => b.classList.toggle('active', b.dataset.page === page));
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
   const [t, s] = PAGE_META[page];
   $('#pageTitle').textContent = t; $('#pageSub').textContent = s;
-  $('#filters').classList.toggle('hide', page === 'settings' || page === 'help');
+  syncFilterVisibility();
   $('#side').classList.remove('open');
   Object.values(charts).forEach(c => c.resize());
 }
@@ -928,10 +974,15 @@ function setAuthMode(mode){
 
 async function startApp(email, prefs){
   S.user = email;
-  if (prefs && prefs.preset) setTheme(prefs.mode || S.prefs.mode, prefs.preset, false);
+  if (prefs && (prefs.preset || prefs.style || prefs.mode)) {
+    setTheme(prefs.mode || S.prefs.mode, prefs.preset || S.prefs.preset, prefs.style || S.prefs.style, false);
+  }
   $('#authView').classList.add('hide');
   $('#appView').classList.remove('hide');
   $('#userEmail').textContent = email;
+  const av = $('#userAvatar');
+  if (av) av.textContent = (email.trim()[0] || 'O').toUpperCase();
+  syncFilterVisibility();
   S.boot = await api('/api/bootstrap');
   buildFilterOptions();
   await refresh();
@@ -942,11 +993,25 @@ async function startApp(email, prefs){
   let savedPrefs = null;
   try { savedPrefs = JSON.parse(localStorage.getItem('prefs') || 'null'); } catch {}
   const sysDark = matchMedia('(prefers-color-scheme: dark)').matches;
-  setTheme(savedPrefs?.mode || (sysDark ? 'dark' : 'light'), savedPrefs?.preset || 'oxy', false);
+  setTheme(savedPrefs?.mode || (sysDark ? 'dark' : 'light'), savedPrefs?.preset || 'oxy', savedPrefs?.style || 'liquid-glass', false);
 
   $$('.nav').forEach(b => b.onclick = () => goto(b.dataset.page));
   $('#menuBtn').onclick = () => $('#side').classList.toggle('open');
-  $('#themeBtn').onclick = () => setTheme(S.prefs.mode === 'dark' ? 'light' : 'dark', null);
+  $('#themeBtn').onclick = () => setTheme(S.prefs.mode === 'dark' ? 'light' : 'dark', null, null);
+  $('#styleBtn').onclick = ev => { ev.stopPropagation(); $('#styleMenu').classList.toggle('hide'); };
+  document.addEventListener('click', ev => {
+    const m = $('#styleMenu');
+    if (m && !m.classList.contains('hide') && !ev.target.closest('.style-pop')) m.classList.add('hide');
+  });
+  $('#filterToggleBtn').onclick = () => {
+    if (S.page === 'settings' || S.page === 'help') return;
+    filtersOpen = !filtersOpen;
+    syncFilterVisibility();
+  };
+  $('#togglePassBtn').onclick = () => {
+    const p = $('#password');
+    p.type = p.type === 'password' ? 'text' : 'password';
+  };
   $('#resetBtn').onclick = resetFilters;
   $('#addBtn').onclick = () => openExpenseModal();
   $('#logoutBtn').onclick = async () => {

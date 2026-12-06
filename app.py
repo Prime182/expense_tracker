@@ -137,6 +137,7 @@ def reset_password(body: PasswordIn, me: Session = ME):
 class Prefs(BaseModel):
     mode: str = Field(default="light", pattern="^(light|dark)$")
     preset: str = Field(default="oxy", max_length=32, pattern="^[a-z0-9_-]+$")
+    style: str = Field(default="liquid-glass", max_length=32, pattern="^[a-z0-9_-]+$")
 
 
 @app.put("/api/preferences")
